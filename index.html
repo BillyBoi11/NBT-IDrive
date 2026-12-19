@@ -14,6 +14,17 @@
   #prompt small { display: block; font-size: 16px; color: #888; margin-top: 8px; }
   #screen { z-index: 1; }
   #startup { z-index: 2; }
+  body { touch-action: none; }
+  #touchbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; gap: 10px;
+              padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+              background: rgba(0,0,0,.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+              opacity: 0; transform: translateY(12px); pointer-events: none;
+              transition: opacity .4s ease, transform .4s ease;
+              touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #touchbar.on { opacity: 1; transform: none; pointer-events: auto; }
+  #touchbar button { flex: 1; font: 600 18px system-ui, sans-serif; color: #fff; padding: 14px 0;
+                     background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); border-radius: 8px; }
+  #touchbar button:active { background: rgba(28,105,212,.85); }
   #fsbtn { display: none; font: 20px system-ui, sans-serif; color: #fff; background: #1c69d4; border: 0;
            padding: 14px 36px; border-radius: 4px; cursor: pointer; }
   #fsbtn:hover { background: #2a7be8; }
@@ -27,6 +38,12 @@
 </div>
 <video id="startup" src="Startup.mp4" playsinline preload="auto"></video>
 <img id="screen" alt="" draggable="false">
+<div id="touchbar">
+  <button data-a="up">&#9650;</button>
+  <button data-a="down">&#9660;</button>
+  <button data-a="back">BACK</button>
+  <button data-a="ok">OK</button>
+</div>
 
 <script src="frame.js"></script>
 <script>
@@ -106,22 +123,43 @@
 
   btn.onclick = async () => { await tryFS(); endPrompt(); };
 
-  /* ---------- keys ---------- */
+  /* ---------- actions (keyboard + touch bar) ---------- */
+  const move = d => {
+    const sib = siblings(), i = sib.indexOf(node) + d;
+    if (i >= 0 && i < sib.length) show(sib[i]);   // no wrap
+  };
+  const actions = {
+    up:   () => move(-1),
+    down: () => move(1),
+    ok:   () => { if (node.children.length) show(node.children[0]); },
+    back: () => { if (node.parent) show(node.parent); }
+  };
+  const keymap = { ArrowDown: 'down', ArrowRight: 'down', ArrowUp: 'up', ArrowLeft: 'up',
+                   Enter: 'ok', Backspace: 'back', Escape: 'back' };
+
   addEventListener('keydown', e => {
     if (e.key.toLowerCase() === 'f') {
       document.fullscreenElement ? document.exitFullscreen() : tryFS();
       return;
     }
     if (phase !== 'menu') return;
-    const sib = siblings(), i = sib.indexOf(node);
-    switch (e.key) {
-      case 'ArrowDown': case 'ArrowRight': if (i < sib.length - 1) show(sib[i + 1]); break;
-      case 'ArrowUp':   case 'ArrowLeft':  if (i > 0) show(sib[i - 1]); break;
-      case 'Enter':     if (node.children.length) show(node.children[0]); break;
-      case 'Backspace': case 'Escape': if (node.parent) show(node.parent); break;
-    }
+    if (keymap[e.key]) actions[keymap[e.key]]();
     if (e.key === 'Backspace' || e.key.startsWith('Arrow')) e.preventDefault();
   });
+
+  /* ---------- touch bar: fades in on touch, out after 3 s idle, never during startup ---------- */
+  const bar = $('touchbar');
+  let barTimer;
+  const showBar = () => {
+    if (phase !== 'menu') return;
+    bar.classList.add('on');
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => bar.classList.remove('on'), 3000);
+  };
+  addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') showBar(); });
+  bar.addEventListener('contextmenu', e => e.preventDefault());
+  bar.querySelectorAll('button').forEach(b =>
+    b.addEventListener('pointerdown', e => { e.preventDefault(); actions[b.dataset.a](); }));
 })();
 </script>
 </body>
