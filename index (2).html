@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBT</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body.menu { cursor: none; }
+  #screen, #startup { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; background: #000; display: none; }
+  #prompt { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; gap: 28px; background: #000; color: #fff;
+            font: 28px/1.4 system-ui, sans-serif; text-align: center; }
+  #prompt small { display: block; font-size: 16px; color: #888; margin-top: 8px; }
+  #screen { z-index: 1; }
+  #startup { z-index: 2; }
+  #fsbtn { display: none; font: 20px system-ui, sans-serif; color: #fff; background: #1c69d4; border: 0;
+           padding: 14px 36px; border-radius: 4px; cursor: pointer; }
+  #fsbtn:hover { background: #2a7be8; }
+</style>
+</head>
+<body>
+
+<div id="prompt">
+  <div>Press <b>F11</b> for fullscreen<small>Starting automatically in a few seconds…</small></div>
+  <button id="fsbtn">Enter fullscreen</button>
+</div>
+<video id="startup" src="Startup.mp4" playsinline preload="auto"></video>
+<img id="screen" alt="" draggable="false">
+
+<script src="frame.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const promptEl = $('prompt'), btn = $('fsbtn'), vid = $('startup'), img = $('screen');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let phase = 'prompt';   // prompt -> video -> menu
+  const HOLD_MS = 2000;   // last video frame stays this long
+  const FADE_MS = 1000;   // video fades out / iDrive fades in over this long
+
+  /* ---------- menu tree ---------- */
+  const build = (obj, parent) => Object.keys(obj || {}).map(name => {
+    const n = { name, parent, children: [] };
+    n.children = build(obj[name], n);
+    return n;
+  });
+  const roots = build(FRAME, null);
+  const preload = list => list.forEach(n => { new Image().src = n.name; preload(n.children); });
+  preload(roots);
+
+  let node = roots[0];
+  const siblings = () => node.parent ? node.parent.children : roots;
+  const show = n => { node = n; img.src = n.name; };
+
+  /* ---------- fullscreen ---------- */
+  const isFS = () => !!document.fullscreenElement ||
+    (innerWidth >= screen.width - 1 && innerHeight >= screen.height - 1);   // also catches F11
+  const tryFS = () => Promise.resolve()
+    .then(() => document.documentElement.requestFullscreen())
+    .then(() => true, () => false);
+
+  /* ---------- phases ---------- */
+  let promptTimer, poll;
+
+  function endPrompt() {
+    if (phase !== 'prompt') return;
+    clearTimeout(promptTimer); clearInterval(poll);
+    promptEl.style.display = 'none';
+    startVideo();
+  }
+
+  function startVideo() {
+    phase = 'video';
+    vid.style.display = 'block';
+    vid.onended = () => setTimeout(() => toMenu(true), HOLD_MS);
+    vid.onerror = () => toMenu(false);
+    vid.muted = false;
+    const p = vid.play();
+    if (p) p.catch(() => { vid.muted = true; return vid.play(); }).catch(() => toMenu(false)); // sound blocked -> muted
+  }
+
+  function toMenu(fade) {
+    if (phase === 'menu') return;
+    phase = 'menu';
+    document.body.classList.add('menu');
+    img.style.display = 'block';          // iDrive sits underneath the video
+    show(roots[0]);
+    if (!fade) { vid.pause(); vid.style.display = 'none'; return; }
+    vid.style.transition = `opacity ${FADE_MS}ms ease`;
+    vid.style.opacity = 0;                // video fades out, revealing iDrive
+    setTimeout(() => { vid.pause(); vid.style.display = 'none'; }, FADE_MS);
+  }
+
+  // prompt: 5 s max, ends early once fullscreen is on
+  promptTimer = setTimeout(endPrompt, 5000);
+  poll = setInterval(() => { if (isFS()) endPrompt(); }, 200);
+
+  // 3 automatic attempts, then show the button
+  (async () => {
+    for (let i = 0; i < 3 && phase === 'prompt' && !isFS(); i++) {
+      if (await tryFS()) return;
+      await sleep(400);
+    }
+    if (phase === 'prompt' && !isFS()) btn.style.display = 'block';
+  })();
+
+  btn.onclick = async () => { await tryFS(); endPrompt(); };
+
+  /* ---------- keys ---------- */
+  addEventListener('keydown', e => {
+    if (e.key.toLowerCase() === 'f') {
+      document.fullscreenElement ? document.exitFullscreen() : tryFS();
+      return;
+    }
+    if (phase !== 'menu') return;
+    const sib = siblings(), i = sib.indexOf(node);
+    switch (e.key) {
+      case 'ArrowDown': case 'ArrowRight': if (i < sib.length - 1) show(sib[i + 1]); break;
+      case 'ArrowUp':   case 'ArrowLeft':  if (i > 0) show(sib[i - 1]); break;
+      case 'Enter':     if (node.children.length) show(node.children[0]); break;
+      case 'Backspace': case 'Escape': if (node.parent) show(node.parent); break;
+    }
+    if (e.key === 'Backspace' || e.key.startsWith('Arrow')) e.preventDefault();
+  });
+})();
+</script>
+</body>
+</html>
